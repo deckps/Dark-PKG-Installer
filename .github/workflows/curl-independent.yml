@@ -1,0 +1,60 @@
+name: Independent PS4 OpenSSL and curl
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/curl-independent.yml'
+permissions:
+  contents: read
+jobs:
+  openssl:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install host tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm make perl git curl
+      - name: Download OpenOrbis
+        run: |
+          curl -fL --retry 3 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o /tmp/sdk.tar.gz
+          mkdir -p "$RUNNER_TEMP/sdk"
+          tar -xzf /tmp/sdk.tar.gz -C "$RUNNER_TEMP/sdk"
+          header=$(find "$RUNNER_TEMP/sdk" -path '*/include/stdlib.h' -print -quit)
+          test -n "$header"
+          sdk=${header%/include/stdlib.h}
+          echo "OPENORBIS=$sdk" >> "$GITHUB_ENV"
+      - name: Build PS4 OpenSSL
+        run: |
+          git clone --depth 1 --branch OpenSSL_1_1_1-ps4 https://github.com/cy33hc/ps4-openssl.git openssl
+          export OO_PS4_TOOLCHAIN="$OPENORBIS" PS4SDK="$OPENORBIS"
+          export CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib
+          export CFLAGS="--target=x86_64-pc-freebsd12-elf -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4 -D__BSD_VISIBLE -D_BSD_SOURCE -O2 -fPIC -isysroot $OPENORBIS -isystem $OPENORBIS/include"
+          cd openssl
+          ./Configure --prefix="$RUNNER_TEMP/ps4-libs" ps4-cross no-shared no-tests
+          make -j2 build_libs
+          make install_dev
+          test -s libcrypto.a
+          test -s libssl.a
+          mkdir -p "$RUNNER_TEMP/ps4-libs/lib"
+          cp libcrypto.a libssl.a "$RUNNER_TEMP/ps4-libs/lib/"
+          llvm-ar t libcrypto.a | head -20
+      - name: Build PS4 libcurl
+        run: |
+          curl -fL --retry 3 https://curl.se/download/curl-7.80.0.tar.xz -o /tmp/curl.tar.xz
+          echo "a132bd93188b938771135ac7c1f3ac1d3ce507c1fcbef8c471397639214ae2ab  /tmp/curl.tar.xz" | sha256sum -c -
+          tar -xf /tmp/curl.tar.xz
+          cd curl-7.80.0
+          export CC=clang AR=llvm-ar RANLIB=llvm-ranlib
+          export CFLAGS="--target=x86_64-pc-freebsd12-elf -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4 -D__BSD_VISIBLE -D_BSD_SOURCE -DSOL_IP=0 -O2 -fPIC -isysroot $OPENORBIS -isystem $OPENORBIS/include"
+          export LDFLAGS="--target=x86_64-pc-freebsd12-elf -fuse-ld=lld -nostdlib -L$OPENORBIS/lib -L$RUNNER_TEMP/ps4-libs/lib"
+          export LIBS="-lc -lkernel -lSceLibcInternal -lSceNet"
+          export PKG_CONFIG_LIBDIR="$RUNNER_TEMP/ps4-libs/lib/pkgconfig"
+          ./configure --host=x86_64-pc-freebsd12 --build="$(./config.guess)" --prefix="$RUNNER_TEMP/ps4-libs" --disable-shared --enable-static --with-openssl="$RUNNER_TEMP/ps4-libs" --without-zlib --without-brotli --without-zstd --without-libpsl --without-libssh2 --without-nghttp2 --without-librtmp --without-libidn2 --disable-ldap --disable-ldaps --disable-manual
+          sed -i 's|#include <osreldate.h>|//#include <osreldate.h>|g' include/curl/curl.h
+          make -C lib -j2
+          make -C lib install
+          make -C include install
+          test -s "$RUNNER_TEMP/ps4-libs/lib/libcurl.a"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PS4-OpenSSL-curl-test
+          path: ${{ runner.temp }}/ps4-libs
+          if-no-files-found: error
