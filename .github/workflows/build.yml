@@ -16,7 +16,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld make wget
+          sudo apt-get install -y clang lld make wget python3-pil fonts-dejavu-core
 
       - name: Download OpenOrbis
         run: |
@@ -46,11 +46,89 @@ jobs:
           rm -f sce_sys/param.sfo pkg.gp4 eboot.bin *.pkg
           rm -rf graphics/x64/Debug
 
+          sed -i '/^LIBS /s/$/ -lScePad -lSceUserService/' Makefile
+          cat > graphics/main.cpp <<'DARKCPP'
+          #include <stdio.h>
+          #include <stdint.h>
+          #include <orbis/Pad.h>
+          #include <orbis/UserService.h>
+          #include "../../_common/graphics.h"
+          #include "../../_common/log.h"
+          #include "dark_font.h"
+          std::stringstream debugLogStream;
+          static Color yellow={255,208,0}, white={240,240,240}, gray={155,155,155}, black={10,10,12}, panel={25,25,28};
+          static void label(Scene2D* s,const char* t,int x,int y,int scale,Color c){
+            for(;*t;t++,x+=24*scale){
+              unsigned k=(unsigned char)*t;
+              if(k<32||k>126) continue;
+              for(int j=0;j<32;j++) for(int i=0;i<24;i++)
+                if(font[k-32][j] & (1u<<i)) s->DrawRectangle(x+i*scale,y+j*scale,scale,scale,c);
+            }
+          }
+          int main(){
+            auto s=new Scene2D(1920,1080,4);
+            if(!s->Init(0xC000000,2)) for(;;){}
+            sceUserServiceInitialize(NULL); scePadInit();
+            int32_t user=-1; int pad=-1;
+            if(sceUserServiceGetInitialUser(&user)>=0) pad=scePadOpen(user,0,0,NULL);
+            if(pad<0 && user>=0) pad=scePadGetHandle(user,0,0);
+            int sel=0,page=-1,frame=0; uint32_t old=0;
+            const char* menus[]={"Baixar e instalar PKG","Gerenciar downloads","Configuracoes","Sobre"};
+            for(;;){
+              OrbisPadData d={};
+              if(pad>=0 && scePadReadState(pad,&d)>=0){
+                uint32_t b=d.buttons & ~old; old=d.buttons;
+                if(page<0){
+                  if(b&ORBIS_PAD_BUTTON_UP) sel=(sel+3)%4;
+                  if(b&ORBIS_PAD_BUTTON_DOWN) sel=(sel+1)%4;
+                  if(b&ORBIS_PAD_BUTTON_CROSS) page=sel;
+                }else if(b&ORBIS_PAD_BUTTON_CIRCLE) page=-1;
+              }
+              s->FrameBufferFill(black);
+              label(s,"DARK PKG INSTALLER",65,55,2,yellow);
+              label(s,"v1.00",1700,75,1,gray);
+              s->DrawRectangle(65,150,1790,3,yellow);
+              if(page<0){
+                for(int i=0;i<4;i++){
+                  int y=300+i*110;
+                  s->DrawRectangle(120,y,990,88,i==sel?yellow:panel);
+                  s->DrawRectangle(124,y+4,982,80,panel);
+                  label(s,menus[i],155,y+25,1,i==sel?yellow:white);
+                }
+                s->DrawRectangle(1190,300,650,260,panel);
+                label(s,"Status do servidor",1220,330,1,white);
+                label(s,"Offline",1220,395,1,yellow);
+                label(s,"Integracao pendente",1220,465,1,gray);
+              }else{
+                label(s,menus[page],120,235,2,yellow);
+                if(page==0){label(s,"Receber pela Dark Store",120,390,1,white);label(s,"Download manual - em desenvolvimento",120,470,1,gray);}
+                if(page==1) label(s,"Nenhum download registrado",120,390,1,gray);
+                if(page==2){label(s,"Servidor - nao configurado",120,390,1,white);label(s,"Instalacao automatica - pendente",120,470,1,gray);}
+                if(page==3){label(s,"Dark PKG Installer - versao de teste",120,390,1,white);label(s,"Powered by DARK STORE",120,470,1,yellow);}
+              }
+              s->DrawRectangle(65,955,1790,2,gray);
+              label(s,pad<0?"Controle indisponivel":"Setas: navegar    X: confirmar    O: voltar",65,985,1,gray);
+              s->SubmitFlip(frame); s->FrameWait(frame); s->FrameBufferSwap(); frame++;
+            }
+          }
+          DARKCPP
+          python3 - <<'DARKPY'
+          from PIL import Image, ImageDraw, ImageFont
+          f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',29)
+          with open('graphics/dark_font.h','w') as out:
+              out.write('static const unsigned int font[95][32]={\n')
+              for k in range(32,127):
+                  im=Image.new('1',(24,32))
+                  ImageDraw.Draw(im).text((2,0),chr(k),font=f,fill=1)
+                  rows=[sum(int(im.getpixel((x,y)))<<x for x in range(24)) for y in range(32)]
+                  out.write('{'+','.join(map(str,rows))+'},\n')
+              out.write('};\n')
+          DARKPY
           make
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Dark-PKG-Installer-Graphics
+          name: Dark-PKG-Installer-UI
           path: toolchain/**/*.pkg
           if-no-files-found: error
           
