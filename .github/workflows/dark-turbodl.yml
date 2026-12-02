@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/dark-turbodl.yml'
+      - 'icon0.png'
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,6 +11,9 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: branding
       - uses: actions/checkout@v4
         with:
           repository: regalstreak/turbodl
@@ -92,15 +96,10 @@ jobs:
           p.write_text(s)
           PY
           python3 - <<'PY'
-          from PIL import Image, ImageDraw
-          im=Image.new('RGB',(512,512),'#101010')
-          d=ImageDraw.Draw(im)
-          y='#ffbe00'
-          d.line([(80,170),(256,75),(432,170),(432,350),(256,445),(80,350),(80,170),(256,265),(432,170)],fill=y,width=18,joint='curve')
-          d.line([(256,265),(256,445)],fill=y,width=18)
-          d.line([(340,220),(340,330),(305,295)],fill=y,width=16)
-          d.line([(340,330),(375,295)],fill=y,width=16)
-          im.save('sce_sys/icon0.png')
+          from PIL import Image
+          im=Image.open('../branding/icon0.png')
+          im.load()
+          im.convert('RGB').resize((512,512), Image.LANCZOS).save('sce_sys/icon0.png')
           PY
           rm -f sce_sys/param.sfo
           make
