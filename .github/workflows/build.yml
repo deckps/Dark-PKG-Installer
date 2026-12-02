@@ -1,0 +1,37 @@
+name: Build Dark PKG Installer
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld make wget
+      - name: Download OpenOrbis
+        run: |
+          wget https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -O toolchain.tar.gz
+          mkdir -p toolchain
+          tar -xzf toolchain.tar.gz -C toolchain
+      - name: Build baseline
+        run: |
+          FSELF=$(find "$PWD/toolchain" -name create-fself -type f | head -n 1)
+          test -n "$FSELF"
+          export OO_PS4_TOOLCHAIN=$(dirname "$(dirname "$(dirname "$FSELF")")")
+          chmod +x "$OO_PS4_TOOLCHAIN"/bin/linux/*
+          cd "$OO_PS4_TOOLCHAIN/samples/hello_world"
+          sed -i 's/^TITLE .*:=.*/TITLE := Dark PKG Installer/' Makefile
+          sed -i 's/BREW00083/DARK00001/g' Makefile
+          sed -i 's/HELLOWORLD000000/DARKINSTALL00001/g' Makefile
+          rm -f sce_sys/param.sfo pkg.gp4 eboot.bin *.pkg
+          rm -rf hello_world/x64/Debug
+          make
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dark-PKG-Installer-baseline
+          path: toolchain/**/*.pkg
+          if-no-files-found: error
