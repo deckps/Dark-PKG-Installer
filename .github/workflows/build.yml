@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -24,6 +28,14 @@ jobs:
           mkdir -p toolchain
           tar -xzf toolchain.tar.gz -C toolchain
 
+      - name: Download validated PS4 libarchive
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-archive-test
+          run-id: 46986368749
+          github-token: ${{ github.token }}
+          path: ps4-libraries
+
       - name: Build Dark Graphics
         run: |
           set -e
@@ -37,6 +49,8 @@ jobs:
 
           ls -la "$OO_PS4_TOOLCHAIN/samples"
 
+          test -s "$PWD/ps4-libraries/libarchive.a"
+          cp "$PWD/ps4-libraries/libarchive.a" "$OO_PS4_TOOLCHAIN/lib/libarchive.a"
           cd "$OO_PS4_TOOLCHAIN/samples/graphics"
 
           sed -i 's/^TITLE .*:=.*/TITLE := Dark PKG Installer/' Makefile
@@ -46,7 +60,7 @@ jobs:
           rm -f sce_sys/param.sfo pkg.gp4 eboot.bin *.pkg
           rm -rf graphics/x64/Debug
 
-          sed -i '/^LIBS /s/$/ -lScePad -lSceUserService/' Makefile
+          sed -i '/^LIBS /s/$/ -lScePad -lSceUserService -larchive/' Makefile
           cat > graphics/main.cpp <<'DARKCPP'
           #include <stdio.h>
           #include <stdint.h>
@@ -60,6 +74,7 @@ jobs:
           #include <fcntl.h>
           #include <unistd.h>
           #include <string.h>
+          extern "C" int archive_version_number(void);
           static int listener=-1, client=-1, ticks=0;
           static char req[2048]; static int used=0;
           static void startServer(){
@@ -101,7 +116,8 @@ jobs:
             int32_t user=-1; int pad=-1;
             if(sceUserServiceGetInitialUser(&user)>=0) pad=scePadOpen(user,0,0,NULL);
             if(pad<0 && user>=0) pad=scePadGetHandle(user,0,0);
-            startServer();
+            volatile int archiveVersion = archive_version_number();
+            if (archiveVersion > 0) startServer();
             int sel=0,page=-1,frame=0; uint32_t old=0;
             const char* menus[]={"Baixar e instalar PKG","Gerenciar downloads","Configuracoes","Sobre"};
             for(;;){
