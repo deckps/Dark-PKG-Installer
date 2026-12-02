@@ -1,0 +1,42 @@
+name: Independent PS4 OpenSSL
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/openssl-independent.yml'
+permissions:
+  contents: read
+jobs:
+  openssl:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install host tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm make perl git curl
+      - name: Download OpenOrbis
+        run: |
+          curl -fL --retry 3 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o /tmp/sdk.tar.gz
+          mkdir -p "$RUNNER_TEMP/sdk"
+          tar -xzf /tmp/sdk.tar.gz -C "$RUNNER_TEMP/sdk"
+          header=$(find "$RUNNER_TEMP/sdk" -path '*/include/stdlib.h' -print -quit)
+          test -n "$header"
+          sdk=${header%/include/stdlib.h}
+          echo "OPENORBIS=$sdk" >> "$GITHUB_ENV"
+      - name: Build PS4 OpenSSL
+        run: |
+          git clone --depth 1 --branch OpenSSL_1_1_1-ps4 https://github.com/cy33hc/ps4-openssl.git openssl
+          export OO_PS4_TOOLCHAIN="$OPENORBIS" PS4SDK="$OPENORBIS"
+          export CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib
+          export CFLAGS="--target=x86_64-pc-freebsd12-elf -D__PS4__ -D__OPENORBIS__ -D__ORBIS__ -DPS4 -D__BSD_VISIBLE -D_BSD_SOURCE -O2 -fPIC -isysroot $OPENORBIS -isystem $OPENORBIS/include"
+          cd openssl
+          ./Configure --prefix="$RUNNER_TEMP/ps4-libs" ps4-cross no-shared no-tests
+          make -j2 build_libs
+          test -s libcrypto.a
+          test -s libssl.a
+          mkdir -p "$RUNNER_TEMP/ps4-libs/lib"
+          cp libcrypto.a libssl.a "$RUNNER_TEMP/ps4-libs/lib/"
+          llvm-ar t libcrypto.a | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PS4-OpenSSL-test
+          path: ${{ runner.temp }}/ps4-libs
+          if-no-files-found: error
