@@ -1,0 +1,88 @@
+name: PS4 final four dependency tests
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/dependency-final-four.yml'
+permissions:
+  contents: read
+jobs:
+  libraries:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        library: [smb2, b2, archive, json-c]
+    steps:
+      - name: Host tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm cmake ninja-build autoconf automake libtool pkg-config make git curl
+      - name: SDK
+        run: |
+          curl -fL --retry 3 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o /tmp/sdk.tar.gz
+          mkdir -p "$RUNNER_TEMP/sdk"
+          tar -xzf /tmp/sdk.tar.gz -C "$RUNNER_TEMP/sdk"
+          header=$(find "$RUNNER_TEMP/sdk" -path '*/include/stdlib.h' -print -quit)
+          test -n "$header"
+          echo "OPENORBIS=${header%/include/stdlib.h}" >> "$GITHUB_ENV"
+      - name: Compile library
+        env:
+          LIBRARY: ${{ matrix.library }}
+        run: |
+          set -eu
+          export OO_PS4_TOOLCHAIN="$OPENORBIS" PS4SDK="$OPENORBIS"
+          export CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib
+          export CFLAGS="--target=x86_64-pc-freebsd12-elf -D__PS4__ -D__ORBIS__ -D__OPENORBIS__ -DPS4 -D__BSD_VISIBLE -O2 -fPIC -isysroot $OPENORBIS -isystem $OPENORBIS/include"
+          export CXXFLAGS="$CFLAGS"
+          export PKG_CONFIG_LIBDIR="$OPENORBIS/lib/pkgconfig"
+          prefix="$RUNNER_TEMP/result"
+          mkdir -p "$prefix"
+          case "$LIBRARY" in
+            jbc) repo=cy33hc/ps4-libjbc ;;
+            lexbor) repo=lexbor/lexbor; ref=v2.4.0 ;;
+            smb2) repo=cy33hc/libsmb2; ref=ps4 ;;
+            nfs) repo=cy33hc/libnfs; ref=ps4 ;;
+            minizip) repo=madler/zlib; ref=v1.3.1 ;;
+            bz2) repo=libarchive/bzip2; ref=bzip2-1.0.8 ;;
+            b2) repo=BLAKE2/libb2; ref=v0.98.1 ;;
+            lzma) repo=tukaani-project/xz; ref=v5.6.4 ;;
+            lz4) repo=lz4/lz4; ref=v1.9.4 ;;
+            archive) repo=libarchive/libarchive; ref=v3.7.7 ;;
+            json-c) repo=json-c/json-c; ref=json-c-0.17-20230812 ;;
+            ssh2) repo=libssh2/libssh2; ref=libssh2-1.11.1 ;;
+          esac
+          if [ -n "${ref:-}" ]; then git clone --depth 1 --branch "$ref" "https://github.com/$repo.git" src; else git clone --depth 1 "https://github.com/$repo.git" src; fi
+          git -C src rev-parse HEAD
+          cd src
+          extra=()
+          case "$LIBRARY" in
+            json-c) extra+=(-DHAVE_SNPRINTF=1 -DHAVE_ISNAN=1 -DHAVE_ISINF=1 -DDISABLE_WERROR=ON -DBUILD_TESTING=OFF) ;;
+            lzma) extra+=(-DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF -DXZ_TOOL_LZMADEC=OFF -DXZ_TOOL_LZMAINFO=OFF -DBUILD_TESTING=OFF) ;;
+            smb2)
+              git clone --depth 1 --branch OpenSSL_1_1_1-ps4 https://github.com/cy33hc/ps4-openssl.git /tmp/openssl
+              (cd /tmp/openssl; ./Configure --prefix=/tmp/ps4ssl ps4-cross no-shared no-tests; make -j2 build_libs; make install_dev)
+              extra+=(-DENABLE_LIBKRB5=OFF -DENABLE_GSSAPI=OFF -DOPENSSL_ROOT_DIR=/tmp/ps4ssl -DOPENSSL_INCLUDE_DIR=/tmp/ps4ssl/include -DOPENSSL_CRYPTO_LIBRARY=/tmp/ps4ssl/lib/libcrypto.a -DOPENSSL_SSL_LIBRARY=/tmp/ps4ssl/lib/libssl.a) ;;
+            archive) extra+=(-DENABLE_LIBMD=OFF -DENABLE_OPENSSL=OFF -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF -DENABLE_LIBB2=OFF -DENABLE_LZMA=OFF -DENABLE_LZ4=OFF -DENABLE_ZSTD=OFF -DENABLE_BZip2=OFF -DENABLE_ZLIB=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF -DENABLE_PCREPOSIX=OFF -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF) ;;
+            ssh2)
+              git clone --depth 1 --branch OpenSSL_1_1_1-ps4 https://github.com/cy33hc/ps4-openssl.git /tmp/openssl
+              (cd /tmp/openssl; ./Configure --prefix=/tmp/ps4ssl ps4-cross no-shared no-tests; make -j2 build_libs; make install_dev)
+              extra+=(-DCRYPTO_BACKEND=OpenSSL -DOPENSSL_ROOT_DIR=/tmp/ps4ssl -DOPENSSL_USE_STATIC_LIBS=TRUE -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF) ;;
+          esac
+          case "$LIBRARY" in
+            lz4) make -C lib -j2 liblz4.a ;;
+            bz2) make -j2 libbz2.a ;;
+            minizip) cd contrib/minizip; for f in ioapi.c unzip.c zip.c; do clang $CFLAGS -I../.. -c "$f"; done; llvm-ar rcs libminizip.a ioapi.o unzip.o zip.o ;;
+            b2) cd src; printf "#define HAVE_STDINT_H 1\n#define HAVE_STRING_H 1\n" > config.h; clang $CFLAGS -c blake2b-ref.c blake2s-ref.c; llvm-ar rcs libb2.a blake2b-ref.o blake2s-ref.o ;;
+            jbc) find . -name "*.c" -not -path "*/test*" -print; mkdir -p objects; for f in $(find . -name "*.c" -not -path "*/test*"); do clang $CFLAGS -I. -Iinclude -c "$f" -o "objects/$(basename "$f").o"; done; llvm-ar rcs libjbc.a objects/*.o ;;
+            *)
+              cmake -S . -B build -G Ninja -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS="$CFLAGS" -DCMAKE_CXX_FLAGS="$CXXFLAGS" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DENABLE_TEST=OFF -DCMAKE_INSTALL_PREFIX="$prefix" "${extra[@]}"
+              case "$LIBRARY" in lzma) cmake --build build --target liblzma -j2 ;; archive) cmake --build build --target archive_static -j2 ;; json-c) cmake --build build --target json-c -j2 ;; smb2) cmake --build build --target smb2 -j2 ;; *) cmake --build build -j2 ;; esac ;;
+          esac
+          find . -name "lib${LIBRARY}.a" -exec cp {} "$prefix/" \;
+          test -s "$prefix/lib${LIBRARY}.a"
+          llvm-ar t "$prefix/lib${LIBRARY}.a" > "$prefix/archive-members.txt"
+          test -s "$prefix/archive-members.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ps4-${{ matrix.library }}-test
+          path: ${{ runner.temp }}/result
+          if-no-files-found: error
