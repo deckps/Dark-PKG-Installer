@@ -17,7 +17,7 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld xxd
+          sudo apt-get install -y clang lld xxd python3-pil
           curl -fsSL https://api.github.com/repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/tags/v0.5.4 -o /tmp/release.json
           jq -r '.assets[].name' /tmp/release.json
           url=$(jq -r '.assets[] | select(.name == "toolchain-llvm-18.tar.gz") | .browser_download_url' /tmp/release.json | head -n 1)
@@ -34,6 +34,75 @@ jobs:
         run: |
           git rev-parse HEAD > upstream-revision.txt
           sed -i 's/^TITLE *:= TurboDL$/TITLE := Dark PKG Installer/' Makefile
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/ui.c')
+          s=p.read_text()
+          for a,b in {'0xFF0F1218':'0xFF090909','0xFF161B24':'0xFF151515','0xFF22324D':'0xFF302508','0xFF252C38':'0xFF333333','0xFF2F6FEC':'0xFFFFBE00','0xFF8B95A7':'0xFFAAAAAA'}.items(): s=s.replace(a,b)
+          s=s.replace('#define LIST_TOP   132','#define LIST_TOP   340').replace('#define ROW_H      108','#define ROW_H      150').replace('#define LIST_ROWS  6','#define LIST_ROWS  4')
+          start=s.index('    if (pressed & PAD_OPTIONS)')
+          end=s.index('    if (pressed & PAD_L2',start)
+          s=s[:start]+s[end:]
+          start=s.index('static void draw_header(void)')
+          end=s.index('static void progress_bar',start)
+          s=s[:start]+'''static void draw_header(void) {
+              char b[128];
+              rect(0,0,W,160,C_PANEL);
+              rect(52,42,80,80,C_BLUE);
+              rect(60,50,64,64,C_BG);
+              rect(89,60,7,36,C_BLUE);
+              rect(77,89,31,7,C_BLUE);
+              text(155,25,F_BIG,C_TEXT,"DARK PKG",0);
+              text(155,78,F_BIG,C_BLUE,"INSTALLER",0);
+              text(1700,55,F_BIG,C_TEXT,"PS4",0);
+              rect(35,200,430,100,C_SEL);
+              rect(35,200,5,100,C_BLUE);
+              text(75,230,F_MED,C_BLUE,"Downloads",0);
+              rect(35,320,430,100,C_PANEL);
+              text(75,350,F_MED,C_TEXT,"Dark Store",0);
+              text(75,455,F_SMALL,C_MUTED,"Controle pelo celular",0);
+              rect(500,200,1370,105,C_PANEL);
+              text(530,215,F_MED,C_TEXT,g_loading ? "Iniciando servico..." : "Aguardando Dark Store",0);
+              text(530,258,F_SMALL,g_remote ? C_GREEN : C_MUTED,g_remote ? "Servico em segundo plano" : "Modo aplicativo",0);
+              snprintf(b,sizeof(b),"IP: %s:%d",g_ip[0]?g_ip:"?",WEB_PORT);
+              text(1350,235,F_MED,C_BLUE,b,490);
+          }
+
+          '''+s[end:]
+          start=s.index('static void draw_jobs(void)')
+          end=s.index('static void draw_catalog',start)
+          t=s[start:end]
+          t=t.replace('text(60,','text(530,').replace('rect(40,','rect(500,').replace('W - 80, ROW_H','W - 550, ROW_H').replace('text(70,','text(530,').replace('progress_bar(70, y + 84, W - 140, 10','progress_bar(530, y + 100, W - 620, 16').replace('W - 620);','W - 1050);').replace('W - 200);','W - 650);').replace('No downloads yet.','Nenhum download em andamento.').replace('Add links from your phone or PC at http://%s:%d','Conecte a Dark Store em %s:%d').replace('or press OPTIONS to browse the catalog on the console.','Os downloads enviados pelo celular aparecem aqui.').replace('Installing...','Instalando...')
+          s=s[:start]+t+s[end:]
+          start=s.index('static void draw_footer(void)')
+          end=s.index('void ui_run(void)',start)
+          s=s[:start]+'''static void draw_footer(void) {
+              rect(0,FOOT_TOP,W,H-FOOT_TOP,C_PANEL);
+              text(55,FOOT_TOP+18,F_SMALL,C_MUTED,"X Pausar / Retomar    TRIANGULO Instalar    SETAS Selecionar",0);
+              text(1600,FOOT_TOP+18,F_MED,C_BLUE,"Dark Store",0);
+          }
+          static void draw(void) {
+              rect(0,0,W,H,C_BG);
+              draw_header();
+              draw_jobs();
+              draw_footer();
+          }
+
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          im=Image.new('RGB',(512,512),'#101010')
+          d=ImageDraw.Draw(im)
+          y='#ffbe00'
+          d.line([(80,170),(256,75),(432,170),(432,350),(256,445),(80,350),(80,170),(256,265),(432,170)],fill=y,width=18,joint='curve')
+          d.line([(256,265),(256,445)],fill=y,width=18)
+          d.line([(340,220),(340,330),(305,295)],fill=y,width=16)
+          d.line([(340,330),(375,295)],fill=y,width=16)
+          im.save('sce_sys/icon0.png')
+          PY
+          rm -f sce_sys/param.sfo
           make
           mkdir -p ../output
           cp IV0000-PKDL00001_00-PKGDOWNLOADER000.pkg ../output/Dark-PKG-Installer.pkg
