@@ -1,0 +1,52 @@
+name: Dark Installer - ezRemote
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/dark-ezremote.yml'
+      - 'ezremote-adaptation/**'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare pinned upstream and Dark branding
+        run: bash ezremote-adaptation/prepare.sh
+      - name: Install PacBrew SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld cmake ninja-build build-essential autoconf automake libtool pkg-config curl git
+          curl -fL https://github.com/PacBrew/pacbrew-pacman/releases/download/v1.1/pacbrew-pacman-1.1.deb -o /tmp/pacbrew.deb
+          sudo apt-get install -y /tmp/pacbrew.deb
+          sudo pacbrew-pacman -Sy --noconfirm
+          sudo pacbrew-pacman -S --noconfirm ps4-openorbis ps4-openorbis-portlibs
+          echo "OPENORBIS=/opt/pacbrew/ps4/openorbis" >> "$GITHUB_ENV"
+      - name: Check SDK and required libraries
+        run: |
+          test -f "$OPENORBIS/cmake/ps4.cmake"
+          missing=0
+          for lib in jbc crypto ssl curl lexbor smb2 nfs minizip bz2 b2 lzma lz4 archive json-c ssh2 SDL2 SDL2_image; do
+            if ! find "$OPENORBIS" -name "lib${lib}.a" -o -name "lib${lib}.so" | grep -q .; then
+              echo "::error::Missing PS4 dependency: lib$lib"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Compile package
+        working-directory: ezremote-build
+        run: bash build_pkg.sh
+      - name: Collect package and corresponding source
+        run: |
+          mkdir -p output
+          cp ezremote-build/build/*.pkg output/
+          cp ezremote-build/LICENSE output/
+          tar --exclude=.git --exclude=build -czf output/ezremote-corresponding-source.tar.gz -C ezremote-build .
+          cp -r ezremote-adaptation output/
+          cp .github/workflows/dark-ezremote.yml output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dark-PKG-Installer-ezRemote
+          path: output/
+          if-no-files-found: error
