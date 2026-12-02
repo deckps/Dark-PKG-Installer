@@ -1,0 +1,28 @@
+name: OpenOrbis SDK validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sdk-validation.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download official OpenOrbis SDK
+        run: |
+          curl --fail --location --retry 3 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o /tmp/openorbis.tar.gz
+          mkdir -p "$RUNNER_TEMP/openorbis"
+          tar -xzf /tmp/openorbis.tar.gz -C "$RUNNER_TEMP/openorbis"
+      - name: Inventory SDK and dependencies
+        run: |
+          root="$RUNNER_TEMP/openorbis"
+          find "$root" -name ps4.cmake -o -name clang -o -name '*Pkg*'
+          for lib in jbc crypto ssl curl lexbor smb2 nfs minizip bz2 b2 lzma lz4 archive json-c ssh2 SDL2 SDL2_image; do
+            if find "$root" \( -name "lib${lib}.a" -o -name "lib${lib}.so" \) -print -quit | grep -q .; then
+              echo "FOUND: $lib"
+            else
+              echo "MISSING: $lib"
+            fi
+          done
