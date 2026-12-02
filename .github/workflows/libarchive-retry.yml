@@ -80,6 +80,8 @@ jobs:
               cmake -S . -B build -G Ninja -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS="$CFLAGS" -DCMAKE_CXX_FLAGS="$CXXFLAGS" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DENABLE_TEST=OFF -DCMAKE_INSTALL_PREFIX="$prefix" "${extra[@]}"
               if [ "$LIBRARY" = archive ]; then
                 test -f build/config.h
+                # Disable raw-device size probing on the PS4 target.
+                sed -i -E '/ioctl\(fd, DIOCGMEDIASIZE, \&mediasize\) == 0 \&\&/s/^[[:space:]]*.*/            0 \&\&/' libarchive/archive_read_open_filename.c
                 # OpenOrbis lacks the FreeBSD raw disk ioctl header.
                 sed -i -E '/^[[:space:]]*#[[:space:]]*include[[:space:]]*<sys\/disk\.h>/d' libarchive/archive_read_open_filename.c
                 sed -i -E '/^[[:space:]]*#[[:space:]]*define[[:space:]]+(HAVE_SYS_DISK_H|HAVE_SYS_DISK|HAVE_DIOCGMEDIASIZE|HAVE_DIOCGSECTORSIZE)([[:space:]]|$)/d' build/config.h
