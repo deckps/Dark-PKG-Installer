@@ -1,0 +1,40 @@
+name: Dark PKG Installer - TurboDL base
+on:
+  push:
+    paths:
+      - '.github/workflows/dark-turbodl.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: regalstreak/turbodl
+          path: upstream
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld xxd
+          curl -fL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-linux.tar.gz -o /tmp/oo.tar.gz
+          mkdir -p "$RUNNER_TEMP/oo"
+          tar -xzf /tmp/oo.tar.gz -C "$RUNNER_TEMP/oo"
+          root=$(find "$RUNNER_TEMP/oo" -name link.x -print -quit)
+          test -n "$root"
+          echo "OO_PS4_TOOLCHAIN=$(dirname "$root")" >> "$GITHUB_ENV"
+      - name: Build branded package
+        working-directory: upstream
+        run: |
+          git rev-parse HEAD > upstream-revision.txt
+          sed -i 's/^TITLE *:= TurboDL$/TITLE := Dark PKG Installer/' Makefile
+          make
+          mkdir -p ../output
+          cp IV0000-PKDL00001_00-PKGDOWNLOADER000.pkg ../output/Dark-PKG-Installer.pkg
+          cp LICENSE upstream-revision.txt ../output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dark-PKG-Installer
+          path: output/
+          if-no-files-found: error
