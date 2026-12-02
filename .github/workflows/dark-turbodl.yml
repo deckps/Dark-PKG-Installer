@@ -20,8 +20,8 @@ jobs:
           sudo apt-get install -y clang lld xxd
           curl -fsSL https://api.github.com/repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/tags/v0.5.4 -o /tmp/release.json
           jq -r '.assets[].name' /tmp/release.json
-          url=$(jq -r '.assets[] | select(.name | ascii_downcase | contains("linux")) | .browser_download_url' /tmp/release.json | head -n 1)
-          if [ -z "$url" ]; then echo "No Linux asset found"; exit 1; fi
+          url=$(jq -r '.assets[] | select(.name == "toolchain-llvm-18.tar.gz") | .browser_download_url' /tmp/release.json | head -n 1)
+          if [ -z "$url" ]; then echo "OpenOrbis archive not found"; exit 1; fi
           echo "Downloading $url"
           curl -fL "$url" -o /tmp/oo.tar.gz
           mkdir -p "$RUNNER_TEMP/oo"
