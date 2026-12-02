@@ -58,10 +58,10 @@ jobs:
           std::stringstream debugLogStream;
           static Color yellow={255,208,0}, white={240,240,240}, gray={155,155,155}, black={10,10,12}, panel={25,25,28};
           static void label(Scene2D* s,const char* t,int x,int y,int scale,Color c){
-            for(;*t;t++,x+=24*scale){
+            for(;*t;t++,x+=advance[(unsigned char)*t>=32 && (unsigned char)*t<=126 ? (unsigned char)*t-32 : 0]*scale){
               unsigned k=(unsigned char)*t;
               if(k<32||k>126) continue;
-              for(int j=0;j<32;j++) for(int i=0;i<24;i++)
+              for(int j=0;j<36;j++) for(int i=0;i<32;i++)
                 if(font[k-32][j] & (1u<<i)) s->DrawRectangle(x+i*scale,y+j*scale,scale,scale,c);
             }
           }
@@ -114,15 +114,16 @@ jobs:
           DARKCPP
           python3 - <<'DARKPY'
           from PIL import Image, ImageDraw, ImageFont
-          f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',29)
+          f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',29)
           with open('graphics/dark_font.h','w') as out:
-              out.write('static const unsigned int font[95][32]={\n')
+              out.write('static const unsigned int font[95][36]={\n')
               for k in range(32,127):
-                  im=Image.new('1',(24,32))
-                  ImageDraw.Draw(im).text((2,0),chr(k),font=f,fill=1)
-                  rows=[sum(int(im.getpixel((x,y)))<<x for x in range(24)) for y in range(32)]
+                  im=Image.new('1',(32,36))
+                  ImageDraw.Draw(im).text((0,0),chr(k),font=f,fill=1)
+                  rows=[sum(int(im.getpixel((x,y)))<<x for x in range(32)) for y in range(36)]
                   out.write('{'+','.join(map(str,rows))+'},\n')
               out.write('};\n')
+              out.write('static const unsigned int advance[95]={'+','.join(str(max(1,round(f.getlength(chr(k))))) for k in range(32,127))+'};\n')
           DARKPY
           make
 
