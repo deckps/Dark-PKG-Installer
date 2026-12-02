@@ -18,11 +18,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lld xxd
-          url=$(curl -fsSL https://api.github.com/repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/tags/v0.5.4 | jq -r '.assets[] | select(.name | test("linux"; "i")) | select(.name | test("\\.(tar\\.gz|tgz)$")) | .browser_download_url' | head -n 1)
-          test -n "$url"
+          curl -fsSL https://api.github.com/repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/tags/v0.5.4 -o /tmp/release.json
+          jq -r '.assets[].name' /tmp/release.json
+          url=$(jq -r '.assets[] | select(.name | ascii_downcase | contains("linux")) | .browser_download_url' /tmp/release.json | head -n 1)
+          if [ -z "$url" ]; then echo "No Linux asset found"; exit 1; fi
+          echo "Downloading $url"
           curl -fL "$url" -o /tmp/oo.tar.gz
           mkdir -p "$RUNNER_TEMP/oo"
-          tar -xzf /tmp/oo.tar.gz -C "$RUNNER_TEMP/oo"
+          tar -xf /tmp/oo.tar.gz -C "$RUNNER_TEMP/oo"
           root=$(find "$RUNNER_TEMP/oo" -name link.x -print -quit)
           test -n "$root"
           echo "OO_PS4_TOOLCHAIN=$(dirname "$root")" >> "$GITHUB_ENV"
