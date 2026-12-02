@@ -55,6 +55,34 @@ jobs:
           #include "../../_common/graphics.h"
           #include "../../_common/log.h"
           #include "dark_font.h"
+          #include <sys/socket.h>
+          #include <netinet/in.h>
+          #include <fcntl.h>
+          #include <unistd.h>
+          #include <string.h>
+          static int listener=-1, client=-1, ticks=0;
+          static char req[2048]; static int used=0;
+          static void startServer(){
+            listener=socket(AF_INET,SOCK_STREAM,0);
+            if(listener<0)return;
+            int one=1; setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
+            sockaddr_in a={}; a.sin_family=AF_INET; a.sin_port=htons(12800); a.sin_addr.s_addr=htonl(INADDR_ANY);
+            if(bind(listener,(sockaddr*)&a,sizeof(a))<0||listen(listener,4)<0||fcntl(listener,F_SETFL,O_NONBLOCK)<0){close(listener);listener=-1;}
+          }
+          static void pollServer(){
+            if(listener<0)return;
+            if(client<0){client=accept(listener,NULL,NULL); if(client<0)return; if(fcntl(client,F_SETFL,O_NONBLOCK)<0){close(client);client=-1;return;} used=0;ticks=0;}
+            int n=recv(client,req+used,sizeof(req)-1-used,0);
+            if(n>0){used+=n;req[used]=0;}
+            bool complete=strstr(req,"\r\n\r\n")!=NULL;
+            if(complete){
+              bool ok=strncmp(req,"GET / HTTP/",11)==0;
+              const char* body=ok?"{\"name\":\"Dark PKG Installer\",\"version\":\"1.00\",\"downloads\":false}":"{\"error\":\"Not implemented\"}";
+              char response[512]; int len=snprintf(response,sizeof(response),"HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s",ok?"200 OK":"404 Not Found",(unsigned)strlen(body),body);
+              send(client,response,len,0);
+            }
+            if(complete||n==0||used>=2047||++ticks>180){close(client);client=-1;req[0]=0;}
+          }
           std::stringstream debugLogStream;
           static Color yellow={255,208,0}, white={240,240,240}, gray={155,155,155}, black={10,10,12}, panel={25,25,28};
           static void label(Scene2D* s,const char* t,int x,int y,int scale,Color c){
@@ -73,9 +101,11 @@ jobs:
             int32_t user=-1; int pad=-1;
             if(sceUserServiceGetInitialUser(&user)>=0) pad=scePadOpen(user,0,0,NULL);
             if(pad<0 && user>=0) pad=scePadGetHandle(user,0,0);
+            startServer();
             int sel=0,page=-1,frame=0; uint32_t old=0;
             const char* menus[]={"Baixar e instalar PKG","Gerenciar downloads","Configuracoes","Sobre"};
             for(;;){
+              pollServer();
               OrbisPadData d={};
               if(pad>=0 && scePadReadState(pad,&d)>=0){
                 uint32_t b=d.buttons & ~old; old=d.buttons;
@@ -98,8 +128,8 @@ jobs:
                 }
                 s->DrawRectangle(1190,300,650,260,panel);
                 label(s,"Status do servidor",1220,330,1,white);
-                label(s,"Offline",1220,395,1,yellow);
-                label(s,"Integracao pendente",1220,465,1,gray);
+                label(s,listener>=0?"Online":"Offline",1220,395,1,yellow);
+                label(s,"Conexao local",1220,465,1,gray);
               }else{
                 label(s,menus[page],120,235,2,yellow);
                 if(page==0){label(s,"Receber pela Dark Store",120,390,1,white);label(s,"Download manual - em desenvolvimento",120,470,1,gray);}
