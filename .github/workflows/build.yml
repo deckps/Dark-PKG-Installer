@@ -58,11 +58,12 @@ jobs:
           std::stringstream debugLogStream;
           static Color yellow={255,208,0}, white={240,240,240}, gray={155,155,155}, black={10,10,12}, panel={25,25,28};
           static void label(Scene2D* s,const char* t,int x,int y,int scale,Color c){
-            for(;*t;t++,x+=advance[(unsigned char)*t>=32 && (unsigned char)*t<=126 ? (unsigned char)*t-32 : 0]*scale){
+            for(;*t;t++){
               unsigned k=(unsigned char)*t;
               if(k<32||k>126) continue;
               for(int j=0;j<36;j++) for(int i=0;i<32;i++)
                 if(font[k-32][j] & (1u<<i)) s->DrawRectangle(x+i*scale,y+j*scale,scale,scale,c);
+              x+=(advance[k-32]+1)*scale;
             }
           }
           int main(){
