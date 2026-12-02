@@ -20,8 +20,16 @@ jobs:
           sudo apt-get install -y clang lld cmake ninja-build build-essential autoconf automake libtool pkg-config curl git
           curl -fL https://github.com/PacBrew/pacbrew-pacman/releases/download/v1.1/pacbrew-pacman-1.1.deb -o /tmp/pacbrew.deb
           sudo apt-get install -y /tmp/pacbrew.deb
-          sudo pacbrew-pacman -Sy --noconfirm
-          sudo pacbrew-pacman -S --noconfirm ps4-openorbis ps4-openorbis-portlibs
+          retry() {
+            for attempt in 1 2 3 4 5; do
+              if "$@"; then return 0; fi
+              echo "PacBrew attempt $attempt failed"
+              sleep 15
+            done
+            return 1
+          }
+          retry sudo pacbrew-pacman -Sy --noconfirm --disable-download-timeout
+          retry sudo pacbrew-pacman -S --noconfirm --disable-download-timeout ps4-openorbis ps4-openorbis-portlibs
           echo "OPENORBIS=/opt/pacbrew/ps4/openorbis" >> "$GITHUB_ENV"
       - name: Check SDK and required libraries
         run: |
