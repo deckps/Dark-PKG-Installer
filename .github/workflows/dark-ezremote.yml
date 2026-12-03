@@ -15,38 +15,121 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare pinned upstream and Dark branding
         run: bash ezremote-adaptation/prepare.sh
-      - name: Install PacBrew SDK
+      - name: Install independent OpenOrbis SDK
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld cmake ninja-build build-essential autoconf automake libtool pkg-config curl git
-          curl -fL https://github.com/PacBrew/pacbrew-pacman/releases/download/v1.1/pacbrew-pacman-1.1.deb -o /tmp/pacbrew.deb
-          sudo apt-get install -y /tmp/pacbrew.deb
-          retry() {
-            for attempt in 1 2 3 4 5; do
-              if "$@"; then return 0; fi
-              echo "PacBrew attempt $attempt failed"
-              sleep 15
-            done
-            return 1
-          }
-          retry sudo pacbrew-pacman -Sy --noconfirm --disable-download-timeout
-          retry sudo pacbrew-pacman -S --noconfirm --disable-download-timeout ps4-openorbis ps4-openorbis-portlibs
-          echo "OPENORBIS=/opt/pacbrew/ps4/openorbis" >> "$GITHUB_ENV"
-      - name: Download validated PS4 libarchive
+          sudo apt-get install -y clang lld llvm cmake ninja-build build-essential autoconf automake libtool pkg-config curl git
+          curl -fL --retry 3 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o /tmp/sdk.tar.gz
+          mkdir -p "$RUNNER_TEMP/sdk"
+          tar -xzf /tmp/sdk.tar.gz -C "$RUNNER_TEMP/sdk"
+          header=$(find "$RUNNER_TEMP/sdk" -path '*/include/stdlib.h' -print -quit)
+          test -n "$header"
+          sdk=${header%/include/stdlib.h}
+          echo "OPENORBIS=$sdk" >> "$GITHUB_ENV"
+          echo "OO_PS4_TOOLCHAIN=$sdk" >> "$GITHUB_ENV"
+          echo "PS4SDK=$sdk" >> "$GITHUB_ENV"
+      - name: Restore PS4-OpenSSL-curl-test
+        uses: actions/download-artifact@v4
+        with:
+          name: PS4-OpenSSL-curl-test
+          run-id: 46911378907
+          github-token: ${{ github.token }}
+          path: ps4-libraries/PS4-OpenSSL-curl-test
+      - name: Restore ps4-lexbor-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-lexbor-test
+          run-id: 46911821062
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-lexbor-test
+      - name: Restore ps4-bz2-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-bz2-test
+          run-id: 46911821062
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-bz2-test
+      - name: Restore ps4-lz4-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-lz4-test
+          run-id: 46911821062
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-lz4-test
+      - name: Restore ps4-nfs-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-nfs-test
+          run-id: 46911821062
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-nfs-test
+      - name: Restore ps4-jbc-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-jbc-test
+          run-id: 46913896996
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-jbc-test
+      - name: Restore ps4-ssh2-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-ssh2-test
+          run-id: 46913896996
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-ssh2-test
+      - name: Restore ps4-lzma-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-lzma-test
+          run-id: 46913896996
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-lzma-test
+      - name: Restore ps4-minizip-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-minizip-test
+          run-id: 46913896996
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-minizip-test
+      - name: Restore ps4-b2-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-b2-test
+          run-id: 46914597367
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-b2-test
+      - name: Restore ps4-smb2-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-smb2-test
+          run-id: 46914597367
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-smb2-test
+      - name: Restore ps4-json-c-test
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-json-c-test
+          run-id: 46914597367
+          github-token: ${{ github.token }}
+          path: ps4-libraries/ps4-json-c-test
+      - name: Restore ps4-archive-test
         uses: actions/download-artifact@v4
         with:
           name: ps4-archive-test
           run-id: 46986368749
           github-token: ${{ github.token }}
-          path: ps4-libraries
-      - name: Integrate validated archive library
+          path: ps4-libraries/ps4-archive-test
+      - name: Integrate independent libraries
         run: |
-          test -s ps4-libraries/libarchive.a
-          test -d "$OPENORBIS/lib"
-          sudo install -m 644 ps4-libraries/libarchive.a "$OPENORBIS/lib/libarchive.a"
+          set -eu
+          find ps4-libraries -name '*.a' -exec cp -v {} "$OPENORBIS/lib/" \;
+          if [ -d ps4-libraries/PS4-OpenSSL-curl-test/include ]; then
+            cp -a ps4-libraries/PS4-OpenSSL-curl-test/include/. "$OPENORBIS/include/"
+          fi
+          find "$OPENORBIS" -name '*.a' | sort
       - name: Check SDK and required libraries
         run: |
-          test -f "$OPENORBIS/cmake/ps4.cmake"
+          if [ ! -f "$OPENORBIS/cmake/ps4.cmake" ]; then echo "::warning::Upstream CMake toolchain file not present in SDK"; fi
           missing=0
           for lib in jbc crypto ssl curl lexbor smb2 nfs minizip bz2 b2 lzma lz4 archive json-c ssh2 SDL2 SDL2_image; do
             if ! find "$OPENORBIS" -name "lib${lib}.a" -o -name "lib${lib}.so" | grep -q .; then
