@@ -7,6 +7,7 @@ on:
       - 'ezremote-adaptation/**'
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -31,6 +32,18 @@ jobs:
           retry sudo pacbrew-pacman -Sy --noconfirm --disable-download-timeout
           retry sudo pacbrew-pacman -S --noconfirm --disable-download-timeout ps4-openorbis ps4-openorbis-portlibs
           echo "OPENORBIS=/opt/pacbrew/ps4/openorbis" >> "$GITHUB_ENV"
+      - name: Download validated PS4 libarchive
+        uses: actions/download-artifact@v4
+        with:
+          name: ps4-archive-test
+          run-id: 46986368749
+          github-token: ${{ github.token }}
+          path: ps4-libraries
+      - name: Integrate validated archive library
+        run: |
+          test -s ps4-libraries/libarchive.a
+          test -d "$OPENORBIS/lib"
+          sudo install -m 644 ps4-libraries/libarchive.a "$OPENORBIS/lib/libarchive.a"
       - name: Check SDK and required libraries
         run: |
           test -f "$OPENORBIS/cmake/ps4.cmake"
