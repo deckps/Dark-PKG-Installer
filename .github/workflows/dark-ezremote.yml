@@ -138,6 +138,66 @@ jobs:
             fi
           done
           exit "$missing"
+      - name: Configure standalone PS4 CMake toolchain
+        run: |
+          mkdir -p "$OPENORBIS/cmake"
+          for tool in create-fself create-gp4 PkgTool.Core; do
+            ln -sf "$OPENORBIS/bin/linux/$tool" "$OPENORBIS/bin/$tool"
+          done
+          cat > "$OPENORBIS/cmake/ps4.cmake" <<'CMAKE'
+          set(CMAKE_SYSTEM_NAME Generic)
+          set(CMAKE_SYSTEM_PROCESSOR x86_64)
+          set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+          set(OPENORBIS "$ENV{OPENORBIS}")
+          set(CMAKE_C_COMPILER clang)
+          set(CMAKE_CXX_COMPILER clang++)
+          set(CMAKE_C_COMPILER_TARGET x86_64-pc-freebsd12-elf)
+          set(CMAKE_CXX_COMPILER_TARGET x86_64-pc-freebsd12-elf)
+          set(CMAKE_SYSROOT "${OPENORBIS}")
+          set(CMAKE_C_FLAGS_INIT "-fPIC -funwind-tables -D__PS4__ -D__ORBIS__ -D__OPENORBIS__ -isystem ${OPENORBIS}/include")
+          set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT} -isystem ${OPENORBIS}/include/c++/v1")
+          set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld -nostdlib -pie -Wl,--script=${OPENORBIS}/link.x,--eh-frame-hdr -L${OPENORBIS}/lib ${OPENORBIS}/lib/crt1.o")
+          function(add_self target)
+            add_custom_target(${target}_self
+              COMMAND "${OPENORBIS}/bin/create-fself" "-in=$<TARGET_FILE:${target}>" "-out=${CMAKE_BINARY_DIR}/${target}.oelf" --eboot "${CMAKE_BINARY_DIR}/eboot.bin" --paid 0x3800000000000011
+              DEPENDS ${target} VERBATIM)
+          endfunction()
+          function(add_pkg target data title_id title version attribute app_type)
+            add_custom_target(${target}_pkg
+              COMMAND bash "${CMAKE_SOURCE_DIR}/dark-package.sh" "${CMAKE_BINARY_DIR}" "${data}" "${title_id}" "${title}" "${version}"
+              DEPENDS ${target}_self VERBATIM)
+          endfunction()
+          CMAKE
+          cat > ezremote-build/dark-package.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          build=$1 data=$2 id=$3 title=$4 version=$5
+          stage="$build/package-stage"
+          mkdir -p "$stage"
+          cp -a "$data/." "$stage/"
+          cp "$build/eboot.bin" "$stage/eboot.bin"
+          cd "$stage"
+          mkdir -p sce_sys/about
+          if [ ! -f sce_sys/about/right.sprx ]; then cp "$OPENORBIS/samples/graphics/sce_sys/about/right.sprx" sce_sys/about/; fi
+          pkgtool="$OPENORBIS/bin/PkgTool.Core"
+          content="IV0001-$id"_00-DARKINSTALL00001
+          rm -f sce_sys/param.sfo
+          "$pkgtool" sfo_new sce_sys/param.sfo
+          entry() { "$pkgtool" sfo_setentry sce_sys/param.sfo "$1" --type "$2" --maxsize "$3" --value "$4"; }
+          entry APP_TYPE Integer 4 1
+          entry APP_VER Utf8 8 "$version"
+          entry ATTRIBUTE Integer 4 32
+          entry CATEGORY Utf8 4 gd
+          entry CONTENT_ID Utf8 48 "$content"
+          entry DOWNLOAD_DATA_SIZE Integer 4 0
+          entry SYSTEM_VER Integer 4 0
+          entry TITLE Utf8 128 "$title"
+          entry TITLE_ID Utf8 12 "$id"
+          entry VERSION Utf8 8 "$version"
+          files=$(find . -type f -printf '%P\n' | paste -sd ' ' -)
+          "$OPENORBIS/bin/create-gp4" -out "$build/pkg.gp4" --content-id="$content" --files "$files"
+          "$pkgtool" pkg_build "$build/pkg.gp4" "$build"
+          SH
       - name: Compile package
         working-directory: ezremote-build
         run: bash build_pkg.sh
